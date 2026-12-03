@@ -78,7 +78,14 @@ if [ "$ZIG" = 1 ]; then
   CC_VAR="CC_$(echo "$TRIPLE" | tr '-' '_')"
   export "$CC_VAR=${ZIG_GEN_LINKER:-cc}"
 fi
-RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" build
+# The instrumented binary is never shipped: keep its symbols (a stripped instrumented binary
+# crashes at start on macOS) and give it a larger main-thread stack on Windows (1 MB by
+# default, and instrumentation makes every frame larger).
+case "$TRIPLE" in
+  *-windows-msvc) GEN_LINKER="$GEN_LINKER -C link-arg=/STACK:67108864" ;;
+esac
+RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" \
+  CARGO_PROFILE_RELEASE_STRIP=none build
 if [ "$ZIG" = 1 ]; then unset "$CC_VAR"; fi
 BIN=$(exe "$PGO_DIR/gen")
 OUT=$(mktemp -d)

@@ -1,0 +1,2 @@
+# fastroute writes \n line endings; keep the expected Java parity output byte-exact on Windows.
+*.ses -text
