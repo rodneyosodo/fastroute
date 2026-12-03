@@ -782,7 +782,7 @@ fn describe_item(board: &BasicBoard, key: ItemKey) -> String {
 
 /// mimalloc is noticeably faster than the system allocator for the many small, short-lived
 /// allocations of the geometry code (see docs/PERFORMANCE.md). `--cfg fastroute_system_alloc`
-/// (scripts/build-pgo.sh, instrumented build on macOS and Windows arm64) keeps the system
+/// (scripts/build-pgo.sh, instrumented build on macOS) keeps the system
 /// allocator: mimalloc crashes there in a profile-instrumented binary.
 #[cfg(not(any(feature = "dhat-heap", fastroute_system_alloc)))]
 #[global_allocator]

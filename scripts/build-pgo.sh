@@ -35,10 +35,11 @@ MAX_UNPROFILED=${PGO_MAX_UNPROFILED:-50}
 # Extra flags for both builds (e.g. `-C target-feature=+crt-static`): RUSTFLAGS is set here,
 # which overrides any target rustflags from the cargo configuration.
 EXTRA=${PGO_EXTRA_RUSTFLAGS:-}
-# Extra flags for the instrumented build only. On macOS and Windows arm64 mimalloc crashes in
-# the instrumented binary (EXC_BAD_ACCESS when it sets up a new thread); `--cfg
-# fastroute_system_alloc` builds it with the system allocator instead. RUSTFLAGS do not change
-# the symbol hashes, and PGO does not profile mimalloc's C code, so the profile still applies.
+# Extra flags for the instrumented build only. On macOS: mimalloc crashes in the instrumented
+# binary (EXC_BAD_ACCESS when it sets up a new thread), so `--cfg fastroute_system_alloc`
+# builds it with the system allocator (PGO does not profile mimalloc's C code); and the linker's
+# -dead_strip drops the profile records of functions inlined everywhere, which
+# `-C link-dead-code` prevents. RUSTFLAGS do not change the symbol hashes.
 GEN_EXTRA=${PGO_GEN_RUSTFLAGS:-}
 TRIPLE=""
 ZIG=0

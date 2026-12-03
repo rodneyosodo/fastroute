@@ -30,12 +30,14 @@ jobs:
         include:
           - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, zig: true }
           - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, zig: true }
-          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, genflags: "--cfg fastroute_system_alloc" }
-          - { name: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin, genflags: "--cfg fastroute_system_alloc" }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, genflags: "--cfg fastroute_system_alloc -C link-dead-code" }
+          - { name: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin, genflags: "--cfg fastroute_system_alloc -C link-dead-code" }
           # MSVC with a static C runtime: rustup ships no profiling runtime for
           # x86_64-pc-windows-gnu, and crt-static keeps the binary on system DLLs only.
           - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static" }
-          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static", genflags: "--cfg fastroute_system_alloc" }
+          # No PGO on Windows arm64: the instrumented binary crashes during training (with either
+          # allocator), and without value profiling it writes profiles llvm-profdata cannot merge.
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static", pgo: false }
     defaults:
       run:
         shell: bash
@@ -63,14 +65,26 @@ jobs:
           echo "FASTROUTE_FIXTURES=$PWD/fixtures/scripts/benchmark/fixtures" >> "$GITHUB_ENV"
 
       - name: PGO build
+        if: matrix.pgo != false
         env:
           PGO_EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
           PGO_GEN_RUSTFLAGS: ${{ matrix.genflags }}
-        run: sh scripts/build-pgo.sh --target ${{ matrix.target }} ${{ matrix.zig && '--zig' || '' }}
+        run: |
+          sh scripts/build-pgo.sh --target ${{ matrix.target }} ${{ matrix.zig && '--zig' || '' }}
+          echo "BIN_DIR=target/pgo/use/${{ matrix.target }}/release" >> "$GITHUB_ENV"
+
+      - name: Plain build
+        if: matrix.pgo == false
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: |
+          cargo build --release -p fastroute --target ${{ matrix.target }}
+          echo "BIN_DIR=target/${{ matrix.target }}/release" >> "$GITHUB_ENV"
 
       - name: Parity check
         run: |
-          dir=target/pgo/use/${{ matrix.target }}/release
+          dir=$BIN_DIR
           bin=$dir/fastroute; [ -f "$dir/fastroute.exe" ] && bin=$dir/fastroute.exe
           check() { # board, expected SES, extra flags
             "$bin" -de "$FASTROUTE_FIXTURES/$1" -do out.ses --parity "${@:3}" > /dev/null 2>&1
