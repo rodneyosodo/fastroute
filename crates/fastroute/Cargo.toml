@@ -20,3 +20,5 @@ dhat = { version = "0.3", optional = true }
 # heap profiling (writes dhat-heap.json; view with https://nnethercote.github.io/dh_view/dh_view.html)
 dhat-heap = ["dep:dhat"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fastroute_system_alloc)"] }

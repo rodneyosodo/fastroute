@@ -35,9 +35,10 @@ MAX_UNPROFILED=${PGO_MAX_UNPROFILED:-50}
 # Extra flags for both builds (e.g. `-C target-feature=+crt-static`): RUSTFLAGS is set here,
 # which overrides any target rustflags from the cargo configuration.
 EXTRA=${PGO_EXTRA_RUSTFLAGS:-}
-# Extra flags for the instrumented build only. On macOS and Windows arm64 the indirect-call
-# value profiling crashes when mimalloc sets up a new thread (EXC_BAD_ACCESS in
-# __llvm_profile_instrument_target); `-C llvm-args=-disable-vp=true` turns it off there.
+# Extra flags for the instrumented build only. On macOS and Windows arm64 mimalloc crashes in
+# the instrumented binary (EXC_BAD_ACCESS when it sets up a new thread); `--cfg
+# fastroute_system_alloc` builds it with the system allocator instead. RUSTFLAGS do not change
+# the symbol hashes, and PGO does not profile mimalloc's C code, so the profile still applies.
 GEN_EXTRA=${PGO_GEN_RUSTFLAGS:-}
 TRIPLE=""
 ZIG=0
@@ -117,7 +118,9 @@ train --parity -de "$FX/KiCad_10_demos/multichannel_mixer.dsn" --router.optimize
 train --time-limit-mode=count -de "$FX/DAC2020_boards/DAC2020_bm11.dsn"
 train --time-limit-mode=count -de "$FX/KiCad_10_demos/pic_programmer.dsn"
 rm -rf "$OUT"
-"$PROFDATA" merge -o "$PGO_DIR/merged.profdata" "$PGO_DIR/profiles"
+"$PROFDATA" merge -o "$PGO_DIR/merged.profdata" "$PGO_DIR/profiles" || {
+  echo "profiles written:" >&2; ls -la "$PGO_DIR/profiles" >&2; exit 1
+}
 
 echo "== optimized build"
 LOG="$PGO_DIR/use.log"
