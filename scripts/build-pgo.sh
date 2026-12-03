@@ -35,6 +35,10 @@ MAX_UNPROFILED=${PGO_MAX_UNPROFILED:-50}
 # Extra flags for both builds (e.g. `-C target-feature=+crt-static`): RUSTFLAGS is set here,
 # which overrides any target rustflags from the cargo configuration.
 EXTRA=${PGO_EXTRA_RUSTFLAGS:-}
+# Extra flags for the instrumented build only. On macOS and Windows arm64 the indirect-call
+# value profiling crashes when mimalloc sets up a new thread (EXC_BAD_ACCESS in
+# __llvm_profile_instrument_target); `-C llvm-args=-disable-vp=true` turns it off there.
+GEN_EXTRA=${PGO_GEN_RUSTFLAGS:-}
 TRIPLE=""
 ZIG=0
 while [ $# -gt 0 ]; do
@@ -87,7 +91,7 @@ fi
 case "$TRIPLE" in
   *-windows-msvc) GEN_LINKER="$GEN_LINKER -C link-arg=/STACK:67108864" ;;
 esac
-RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" build
+RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" build
 if [ "$ZIG" = 1 ]; then unset "$CC_VAR"; fi
 BIN=$(exe "$PGO_DIR/gen")
 OUT=$(mktemp -d)
