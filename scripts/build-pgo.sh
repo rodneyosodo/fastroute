@@ -28,12 +28,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PGO_DIR=${PGO_DIR:-$ROOT/target/pgo}
 FX=${FASTROUTE_FIXTURES:-$ROOT/reference/freerouting/scripts/benchmark/fixtures}
 MAX_UNPROFILED=${PGO_MAX_UNPROFILED:-50}
-EXTRA=""
+# Extra flags for both builds (e.g. `-C target-feature=+crt-static`): RUSTFLAGS is set here,
+# which overrides any target rustflags from the cargo configuration.
+EXTRA=${PGO_EXTRA_RUSTFLAGS:-}
 TRIPLE=""
 ZIG=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --native) EXTRA="-C target-cpu=native" ;;
+    --native) EXTRA="$EXTRA -C target-cpu=native" ;;
     --target) TRIPLE=$2; shift ;;
     --zig) ZIG=1 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -80,7 +82,16 @@ RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_LINKER" CARGO_TARGE
 if [ "$ZIG" = 1 ]; then unset "$CC_VAR"; fi
 BIN=$(exe "$PGO_DIR/gen")
 OUT=$(mktemp -d)
-train() { echo "== training: $*"; "$BIN" -do "$OUT/x.ses" "$@" > /dev/null 2>&1; }
+train() {
+  echo "== training: $*"
+  status=0
+  "$BIN" -do "$OUT/x.ses" "$@" > "$OUT/log" 2>&1 || status=$?
+  if [ "$status" != 0 ]; then
+    echo "training run failed (exit $status); last output:" >&2
+    tail -20 "$OUT/log" >&2
+    exit 1
+  fi
+}
 # Parity mode (byte-identical Freerouting results).
 train --parity -de "$FX/DAC2020_boards/DAC2020_bm06.dsn"
 train --parity -de "$FX/DAC2020_boards/DAC2020_bm11.dsn"

@@ -31,10 +31,12 @@ jobs:
         include:
           - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, zig: true }
           - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, zig: true }
-          - { name: macos-arm64, os: macos-14, target: aarch64-apple-darwin }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
           - { name: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
-          - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-gnu }
-          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+          # MSVC with a static C runtime: rustup ships no profiling runtime for
+          # x86_64-pc-windows-gnu, and crt-static keeps the binary on system DLLs only.
+          - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static" }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static" }
     defaults:
       run:
         shell: bash
@@ -62,6 +64,8 @@ jobs:
           echo "FASTROUTE_FIXTURES=$PWD/fixtures/scripts/benchmark/fixtures" >> "$GITHUB_ENV"
 
       - name: PGO build
+        env:
+          PGO_EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
         run: sh scripts/build-pgo.sh --target ${{ matrix.target }} ${{ matrix.zig && '--zig' || '' }}
 
       - name: Parity check
