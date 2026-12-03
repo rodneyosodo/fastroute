@@ -37,7 +37,7 @@ jobs:
           - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static" }
           # No PGO on Windows arm64: the instrumented binary crashes during training (with either
           # allocator), and without value profiling it writes profiles llvm-profdata cannot merge.
-          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static", pgo: false }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static", no_pgo: true }
     defaults:
       run:
         shell: bash
@@ -65,7 +65,7 @@ jobs:
           echo "FASTROUTE_FIXTURES=$PWD/fixtures/scripts/benchmark/fixtures" >> "$GITHUB_ENV"
 
       - name: PGO build
-        if: matrix.pgo != false
+        if: ${{ !matrix.no_pgo }}
         env:
           PGO_EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
           PGO_GEN_RUSTFLAGS: ${{ matrix.genflags }}
@@ -74,7 +74,7 @@ jobs:
           echo "BIN_DIR=target/pgo/use/${{ matrix.target }}/release" >> "$GITHUB_ENV"
 
       - name: Plain build
-        if: matrix.pgo == false
+        if: ${{ matrix.no_pgo }}
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           CARGO_PROFILE_RELEASE_STRIP: none
