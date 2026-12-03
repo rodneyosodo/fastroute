@@ -19,3 +19,4 @@ dhat = { version = "0.3", optional = true }
 [features]
 # heap profiling (writes dhat-heap.json; view with https://nnethercote.github.io/dh_view/dh_view.html)
 dhat-heap = ["dep:dhat"]
+
