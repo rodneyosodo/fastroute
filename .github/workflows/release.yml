@@ -1,0 +1,115 @@
+# Profile-guided release binaries for every platform.
+#
+# Each target is built on its own platform by scripts/build-pgo.sh: the instrumented binary has
+# to run there, and a profile only applies to a build made with the same cargo command (see the
+# script). Every binary must reproduce the Java parity output in crates/fastroute/testdata
+# before it is packaged. A tag push creates a draft release with the archives and
+# SHA256SUMS.txt; a manual run only uploads them as workflow artifacts.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The Freerouting benchmark boards used to train the profile, at a fixed commit.
+  FIXTURES_REPO: https://github.com/freerouting/freerouting.git
+  FIXTURES_REV: ed809d24661f2b340ae17234f7ffc349ca7e6227
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, zig: true }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, zig: true }
+          - { name: macos-arm64, os: macos-14, target: aarch64-apple-darwin }
+          - { name: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
+          - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-gnu }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component llvm-tools-preview --target ${{ matrix.target }}
+          rustup default stable
+
+      - name: Zig and cargo-zigbuild (glibc 2.17)
+        if: matrix.zig
+        run: |
+          python3 -m pip install --user ziglang
+          cargo install --locked cargo-zigbuild
+
+      - name: Benchmark fixtures
+        run: |
+          git init -q fixtures
+          git -C fixtures remote add origin "$FIXTURES_REPO"
+          git -C fixtures sparse-checkout set scripts/benchmark/fixtures
+          git -C fixtures fetch -q --depth 1 origin "$FIXTURES_REV"
+          git -C fixtures checkout -q FETCH_HEAD
+          echo "FASTROUTE_FIXTURES=$PWD/fixtures/scripts/benchmark/fixtures" >> "$GITHUB_ENV"
+
+      - name: PGO build
+        run: sh scripts/build-pgo.sh --target ${{ matrix.target }} ${{ matrix.zig && '--zig' || '' }}
+
+      - name: Parity check
+        run: |
+          dir=target/pgo/use/${{ matrix.target }}/release
+          bin=$dir/fastroute; [ -f "$dir/fastroute.exe" ] && bin=$dir/fastroute.exe
+          check() { # board, expected SES, extra flags
+            "$bin" -de "$FASTROUTE_FIXTURES/$1" -do out.ses --parity "${@:3}" > /dev/null 2>&1
+            cmp out.ses "crates/fastroute/testdata/$2"
+          }
+          check DAC2020_boards/DAC2020_bm08.dsn bm08_full.ses
+          check KiCad_10_demos/pic_programmer.dsn pic_programmer_noopt.ses --router.optimizer.enabled=false
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          pkg=fastroute-$version-${{ matrix.name }}
+          mkdir -p "dist/$pkg"
+          cp "$BIN" LICENSE NOTICE "dist/$pkg/"
+          cd dist
+          case "${{ matrix.name }}" in
+            windows-*) 7z a -tzip -bd "$pkg.zip" "$pkg" > /dev/null ;;
+            *) tar czf "$pkg.tar.gz" "$pkg" ;;
+          esac
+          rm -rf "$pkg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "fastroute ${GITHUB_REF_NAME#v}" --notes "Profile-guided builds." *
