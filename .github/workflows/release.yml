@@ -19,7 +19,6 @@ env:
   # The Freerouting benchmark boards used to train the profile, at a fixed commit.
   FIXTURES_REPO: https://github.com/freerouting/freerouting.git
   FIXTURES_REV: ed809d24661f2b340ae17234f7ffc349ca7e6227
-  CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
   build:
@@ -86,6 +85,11 @@ jobs:
           pkg=fastroute-$version-${{ matrix.name }}
           mkdir -p "dist/$pkg"
           cp "$BIN" LICENSE NOTICE "dist/$pkg/"
+          # build-pgo.sh builds unstripped (a profile only matches the same profile settings).
+          case "${{ matrix.name }}" in
+            linux-*) strip --strip-all "dist/$pkg/fastroute" ;;
+            macos-*) strip -x "dist/$pkg/fastroute" ;;
+          esac
           cd dist
           case "${{ matrix.name }}" in
             windows-*) 7z a -tzip -bd "$pkg.zip" "$pkg" > /dev/null ;;
