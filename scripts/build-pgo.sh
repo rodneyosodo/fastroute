@@ -26,7 +26,7 @@
 set -eu
 # Profile settings are part of cargo's symbol hashes, so both builds must use the same ones: a
 # stripped optimized build does not match an unstripped instrumented one. Strip the finished
-# binary instead (a stripped instrumented binary also crashes at start on macOS).
+# binary instead.
 export CARGO_PROFILE_RELEASE_STRIP=none
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PGO_DIR=${PGO_DIR:-$ROOT/target/pgo}
@@ -35,12 +35,6 @@ MAX_UNPROFILED=${PGO_MAX_UNPROFILED:-50}
 # Extra flags for both builds (e.g. `-C target-feature=+crt-static`): RUSTFLAGS is set here,
 # which overrides any target rustflags from the cargo configuration.
 EXTRA=${PGO_EXTRA_RUSTFLAGS:-}
-# Extra flags for the instrumented build only. On macOS: mimalloc crashes in the instrumented
-# binary (EXC_BAD_ACCESS when it sets up a new thread), so `--cfg fastroute_system_alloc`
-# builds it with the system allocator (PGO does not profile mimalloc's C code); and the linker's
-# -dead_strip drops the profile records of functions inlined everywhere, which
-# `-C link-dead-code` prevents. RUSTFLAGS do not change the symbol hashes.
-GEN_EXTRA=${PGO_GEN_RUSTFLAGS:-}
 TRIPLE=""
 ZIG=0
 while [ $# -gt 0 ]; do
@@ -88,20 +82,14 @@ if [ "$ZIG" = 1 ]; then
   CC_VAR="CC_$(echo "$TRIPLE" | tr '-' '_')"
   export "$CC_VAR=${ZIG_GEN_LINKER:-cc}"
 fi
-# The instrumented binary is never shipped: give it a larger main-thread stack on Windows
-# (1 MB by default, and instrumentation makes every frame larger).
-case "$TRIPLE" in
-  *-windows-msvc) GEN_LINKER="$GEN_LINKER -C link-arg=/STACK:67108864" ;;
-esac
-RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" build
+RUSTFLAGS="-C profile-generate=$PGO_DIR/profiles $EXTRA $GEN_LINKER" CARGO_TARGET_DIR="$PGO_DIR/gen" build
 if [ "$ZIG" = 1 ]; then unset "$CC_VAR"; fi
 BIN=$(exe "$PGO_DIR/gen")
 OUT=$(mktemp -d)
 train() {
   echo "== training: $*"
   status=0
-  # Instrumented frames are larger: give spawned threads more stack than the 2 MB default.
-  RUST_MIN_STACK=67108864 "$BIN" -do "$OUT/x.ses" "$@" > "$OUT/log" 2>&1 || status=$?
+  "$BIN" -do "$OUT/x.ses" "$@" > "$OUT/log" 2>&1 || status=$?
   if [ "$status" != 0 ]; then
     echo "training run failed (exit $status); last output:" >&2
     tail -20 "$OUT/log" >&2
