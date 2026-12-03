@@ -130,7 +130,8 @@ RUSTFLAGS="-C profile-use=$PGO_DIR/merged.profdata -Cllvm-args=-pgo-warn-missing
 UNPROFILED=$(grep -c 'no profile data available for function' "$LOG" || true)
 echo "functions without profile data: $UNPROFILED"
 if [ "$UNPROFILED" -gt "$MAX_UNPROFILED" ]; then
-  echo "the profile does not match this build ($UNPROFILED functions unprofiled, limit $MAX_UNPROFILED)" >&2
+  echo "the profile does not match this build ($UNPROFILED functions unprofiled, limit $MAX_UNPROFILED); some of them:" >&2
+  grep 'no profile data available for function' "$LOG" | sed 's/.*for function //' | head -40 >&2
   exit 1
 fi
 echo "built $(exe "$PGO_DIR/use")"
